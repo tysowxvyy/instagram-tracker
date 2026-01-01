@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InstaAudit | Unfollower Tracker</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="logo">🕵️‍♂️ InstaAudit</div>
+            <p>Track your social graph safely and locally.</p>
+            <button onclick="runScraper()" id="runBtn">🚀 Start New Scan</button>
+        </header>
+
+        <div id="statsBar" class="stats-container" style="display: none;">
+            <div class="stat-card">
+                <span class="label">Followers</span>
+                <span id="statFollowers" class="value">0</span>
+            </div>
+            <div class="stat-card">
+                <span class="label">Following</span>
+                <span id="statFollowing" class="value">0</span>
+            </div>
+            <div class="stat-card highlight">
+                <span class="label">Not Following Back</span>
+                <span id="statUnfollowers" class="value">0</span>
+            </div>
+        </div>
+
+        <div class="results-grid">
+            <div class="list-card">
+                <div class="card-header">
+                    <h3>🚫 Not Following Back</h3>
+                    <span class="badge red" id="countNotBack">0</span>
+                </div>
+                <ul id="notBack" class="user-list">
+                    <p class="placeholder">Results will appear after scan...</p>
+                </ul>
+            </div>
+
+            <div class="list-card">
+                <div class="card-header">
+                    <h3>⭐ Fans (I Don't Follow Back)</h3>
+                    <span class="badge blue" id="countIDont">0</span>
+                </div>
+                <ul id="iDont" class="user-list">
+                    <p class="placeholder">Results will appear after scan...</p>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        async function runScraper() {
+            const btn = document.getElementById('runBtn');
+            const statsBar = document.getElementById('statsBar');
+            
+            // UI State: Loading
+            btn.innerText = "⏳ Scraping Instagram... (Keep browser open)";
+            btn.disabled = true;
+            btn.classList.add('loading');
+
+            try {
+                const res = await fetch('/api/scrape');
+                const data = await res.json();
+
+                if (data.error) throw new Error(data.error);
+
+                // Show Stats
+                statsBar.style.display = 'flex';
+                document.getElementById('statFollowers').innerText = data.stats.followersCount;
+                document.getElementById('statFollowing').innerText = data.stats.followingCount;
+                document.getElementById('statUnfollowers').innerText = data.notFollowingBack.length;
+
+                // Helper to render lists
+                const render = (listId, countId, list) => {
+                    const container = document.getElementById(listId);
+                    document.getElementById(countId).innerText = list.length;
+                    
+                    if (list.length === 0) {
+                        container.innerHTML = "<li>All caught up!</li>";
+                    } else {
+                        container.innerHTML = list.map(user => `
+                            <li>
+                                <span class="username">@${user}</span>
+                                <a href="https://instagram.com/${user}" target="_blank" class="view-btn">View</a>
+                            </li>
+                        `).join('');
+                    }
+                };
+
+                render('notBack', 'countNotBack', data.notFollowingBack);
+                render('iDont', 'countIDont', data.iDontFollowBack);
+                
+                btn.innerText = "✅ Scan Complete";
+            } catch (err) {
+                console.error(err);
+                alert("Scan Failed: " + err.message);
+                btn.innerText = "❌ Failed - Try Again";
+            } finally {
+                btn.disabled = false;
+                btn.classList.remove('loading');
+            }
+        }
+    </script>
+</body>
+</html>

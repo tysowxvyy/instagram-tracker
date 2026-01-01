@@ -1,0 +1,5 @@
+node_modules/
+instagram.json
+debug_*.png
+error_*.png
+.DS_Store
