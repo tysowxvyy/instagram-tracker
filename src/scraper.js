@@ -2,21 +2,21 @@ const { firefox } = require('playwright');
 
 async function getInstaLists(targetUser) {
     console.log(`🚀 Stealth Scan: ${targetUser}`);
-    
+
     // LAUNCH WITH STEALTH ARGUMENTS
-    const browser = await firefox.launch({ 
+    const browser = await firefox.launch({
         headless: false,
         firefoxUserPrefs: {
             "dom.webdriver.enabled": false,
             "useAutomationExtension": false
         }
-    }); 
+    });
 
-    const context = await browser.newContext({ 
+    const context = await browser.newContext({
         storageState: 'instagram.json',
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/115.0'
     });
-    
+
     const page = await context.newPage();
 
     try {
@@ -36,45 +36,57 @@ async function getInstaLists(targetUser) {
 
         const scrapeList = async (type) => {
             console.log(`🔎 Scraping ${type}...`);
-            
+
             // HUMAN DELAY before clicking
-            await page.waitForTimeout(1500); 
+            await page.waitForTimeout(1500);
             await page.click(`a[href*="/${type}/"]`);
-            
+
             const modalSelector = 'div[role="dialog"]';
             await page.waitForSelector(modalSelector, { timeout: 15000 });
-            
-            // WAIT for the "blank" list to actually fetch data
+
+            // WAIT for the user links to appear in the dialog (we extract usernames from the href)
             console.log("⏳ Waiting for names to appear...");
-            await page.waitForSelector(`${modalSelector} span._ap3a`, { timeout: 15000 });
+            await page.waitForSelector(`${modalSelector} a[href^="/"]`, { timeout: 15000 });
 
             let names = new Set();
             let lastSize = 0;
             let stallCount = 0;
 
             while (stallCount < 6) {
-                // Hover the center of the list
-                await page.mouse.move(500, 500); 
+                // Scroll the list to load more
+                await page.mouse.move(500, 500);
                 await page.mouse.wheel(0, 2500);
-                await page.waitForTimeout(2000); 
+                await page.waitForTimeout(2000);
 
-                const grabbed = await page.locator(`${modalSelector} span._ap3a`).allInnerTexts();
-                grabbed.forEach(name => { if(name) names.add(name) });
-                
-                console.log(`📊 ${type} Count: ${names.size}`);
+                // Extract usernames from anchors (href="/username/") — fall back to text if href missing
+                const grabbed = await page.$$eval(`${modalSelector} a[href^="/"]`, els => els.map(a => {
+                    const href = a.getAttribute('href') || '';
+                    const parts = href.split('/').filter(Boolean);
+                    if (parts.length) return parts[0];
+                    // fallback to visible text
+                    return a.innerText.trim();
+                }));
+
+                grabbed.forEach(name => {
+                    if (!name) return;
+                    // normalize username for stable comparisons
+                    names.add(String(name).trim().toLowerCase());
+                });
+
+                console.log(`📊 ${type} Count: ${names.size} — sample: ${[...names].slice(0, 5).join(', ')}`);
 
                 if (names.size > lastSize) {
                     lastSize = names.size;
                     stallCount = 0;
                 } else {
                     stallCount++;
-                    // "Micro-jiggle" to trigger the load if it's stuck
+                    // micro-jiggle
                     await page.mouse.wheel(0, -300);
                     await page.waitForTimeout(500);
                     await page.mouse.wheel(0, 500);
                 }
             }
-            
+
             await page.keyboard.press('Escape');
             return Array.from(names);
         };

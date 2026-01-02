@@ -1,20 +1,36 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="InstaAudit — track who doesn't follow you back locally and safely">
     <title>InstaAudit | Unfollower Tracker</title>
-    <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="theme.css">
+    <meta name="theme-color" content="#071426">
 </head>
+
 <body>
     <div class="container">
-        <header>
-            <div class="logo">🕵️‍♂️ InstaAudit</div>
-            <p>Track your social graph safely and locally.</p>
-            <button onclick="runScraper()" id="runBtn">🚀 Start New Scan</button>
+        <header class="site-header" role="banner">
+            <div class="brand">
+                <div class="logo" aria-hidden="true">🔎</div>
+                <div>
+                    <div class="site-title">InstaAudit</div>
+                    <div class="site-sub">Track your social graph safely and locally</div>
+                </div>
+            </div>
+
+            <div class="header-actions">
+                <div id="status" class="small" aria-live="polite"></div>
+                <a href="/files" class="btn" aria-label="Browse public files">📁 Browse Public</a>
+                <button id="runBtn" class="btn primary" aria-live="polite">🚀 Start New Scan</button>
+            </div>
         </header>
 
-        <div id="statsBar" class="stats-container" style="display: none;">
+        <div id="banner" role="status" aria-live="assertive" class="banner"></div>
+
+        <div id="statsBar" class="stats-container" hidden>
             <div class="stat-card">
                 <span class="label">Followers</span>
                 <span id="statFollowers" class="value">0</span>
@@ -29,81 +45,203 @@
             </div>
         </div>
 
-        <div class="results-grid">
-            <div class="list-card">
-                <div class="card-header">
-                    <h3>🚫 Not Following Back</h3>
-                    <span class="badge red" id="countNotBack">0</span>
-                </div>
-                <ul id="notBack" class="user-list">
-                    <p class="placeholder">Results will appear after scan...</p>
-                </ul>
+        <main>
+            <div class="results-grid">
+                <section class="list-card" aria-labelledby="not-back-title">
+                    <div class="card-header">
+                        <h3 id="not-back-title">Not Following Me Back</h3>
+                        <span class="badge red" id="countNotBack">0</span>
+                    </div>
+                    <ul id="notBack" class="user-list">
+                        <li class="placeholder">Results will appear after scan...</li>
+                    </ul>
+                </section>
+
+                <section class="list-card" aria-labelledby="i-dont-title">
+                    <div class="card-header">
+                        <h3 id="i-dont-title">Who I Don't Follow Back</h3>
+                        <span class="badge blue" id="countIDont">0</span>
+                    </div>
+                    <ul id="iDont" class="user-list">
+                        <li class="placeholder">Results will appear after scan...</li>
+                    </ul>
+                </section>
             </div>
 
-            <div class="list-card">
-                <div class="card-header">
-                    <h3>⭐ Fans (I Don't Follow Back)</h3>
-                    <span class="badge blue" id="countIDont">0</span>
-                </div>
-                <ul id="iDont" class="user-list">
-                    <p class="placeholder">Results will appear after scan...</p>
-                </ul>
+            <div class="controls" style="margin-top:12px">
+                <button id="exportCSV" class="btn">Export CSV</button>
+                <button id="copyClipboard" class="btn">Copy to Clipboard</button>
+                <div class="small" id="lastRun">No scans yet</div>
             </div>
-        </div>
+        </main>
     </div>
 
     <script>
-        async function runScraper() {
-            const btn = document.getElementById('runBtn');
+        (function () {
+            const runBtn = document.getElementById('runBtn');
+            const banner = document.getElementById('banner');
+            const status = document.getElementById('status');
             const statsBar = document.getElementById('statsBar');
-            
-            // UI State: Loading
-            btn.innerText = "⏳ Scraping Instagram... (Keep browser open)";
-            btn.disabled = true;
-            btn.classList.add('loading');
+            const lastRun = document.getElementById('lastRun');
 
-            try {
-                const res = await fetch('/api/scrape');
-                const data = await res.json();
-
-                if (data.error) throw new Error(data.error);
-
-                // Show Stats
-                statsBar.style.display = 'flex';
-                document.getElementById('statFollowers').innerText = data.stats.followersCount;
-                document.getElementById('statFollowing').innerText = data.stats.followingCount;
-                document.getElementById('statUnfollowers').innerText = data.notFollowingBack.length;
-
-                // Helper to render lists
-                const render = (listId, countId, list) => {
-                    const container = document.getElementById(listId);
-                    document.getElementById(countId).innerText = list.length;
-                    
-                    if (list.length === 0) {
-                        container.innerHTML = "<li>All caught up!</li>";
-                    } else {
-                        container.innerHTML = list.map(user => `
-                            <li>
-                                <span class="username">@${user}</span>
-                                <a href="https://instagram.com/${user}" target="_blank" class="view-btn">View</a>
-                            </li>
-                        `).join('');
-                    }
-                };
-
-                render('notBack', 'countNotBack', data.notFollowingBack);
-                render('iDont', 'countIDont', data.iDontFollowBack);
-                
-                btn.innerText = "✅ Scan Complete";
-            } catch (err) {
-                console.error(err);
-                alert("Scan Failed: " + err.message);
-                btn.innerText = "❌ Failed - Try Again";
-            } finally {
-                btn.disabled = false;
-                btn.classList.remove('loading');
+            async function checkServer() {
+                try {
+                    const res = await fetch('/api/health', { cache: 'no-store' });
+                    if (!res.ok) throw new Error('health check failed');
+                    const json = await res.json();
+                    status.textContent = 'Server: OK';
+                    status.style.color = 'var(--accent)';
+                    runBtn.disabled = false;
+                    return true;
+                } catch (e) {
+                    status.textContent = 'Server: offline';
+                    status.style.color = 'var(--muted)';
+                    showBanner('Server unreachable: Ensure backend is running (node ./src/index.js)', 'error');
+                    runBtn.disabled = true;
+                    return false;
+                }
             }
-        }
+            // check server once on load and poll every 10s
+            checkServer();
+            setInterval(checkServer, 10000);
+
+            function showBanner(message, type = 'error') {
+                banner.className = 'banner ' + (type === 'error' ? 'error' : 'success');
+                banner.textContent = message;
+                banner.style.display = 'block';
+                setTimeout(() => { banner.style.display = 'none'; }, 8000);
+            }
+
+            function setLoading(isLoading) {
+                if (isLoading) {
+                    runBtn.disabled = true;
+                    runBtn.innerHTML = `<span class="spinner" aria-hidden="true"></span> Scraping...`;
+                    status.textContent = 'Scraping Instagram — keep this window open.';
+                } else {
+                    runBtn.disabled = false;
+                }
+            }
+
+            function createListItems(users) {
+                // users: array of usernames
+                return users.map(u => {
+                    const initial = (u[0] || '').toUpperCase();
+                    return `
+            <li>
+              <div class="user-left">
+                <div class="avatar" aria-hidden="true">${initial}</div>
+                <div>
+                  <div class="username">@${u}</div>
+                </div>
+              </div>
+              <div>
+                <a href="https://instagram.com/${u}" target="_blank" rel="noopener noreferrer" class="view-btn">View</a>
+              </div>
+            </li>
+          `;
+                }).join('');
+            }
+
+            async function runScraper() {
+                const ok = await checkServer();
+                if (!ok) return;
+                setLoading(true); banner.style.display = 'none'; status.textContent = '';
+                try {
+                    const res = await fetch('/api/scrape');
+                    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+                    let data;
+
+                    // If response is not OK, try to extract meaningful message
+                    if (!res.ok) {
+                        if (contentType.includes('application/json')) {
+                            const errJson = await res.json();
+                            throw new Error(errJson.error || JSON.stringify(errJson));
+                        }
+
+                        const text = await res.text();
+                        // If it's a 404, show a friendly hint (server not running / wrong endpoint)
+                        if (res.status === 404) {
+                            const snippet = text.slice(0, 800);
+                            throw new Error(`404 Not Found: The API endpoint /api/scrape was not found. Is the server running?\n\nServer response preview:\n${snippet}`);
+                        }
+
+                        const snippet = text.slice(0, 1500);
+                        throw new Error(`Server returned ${res.status} ${res.statusText}:\n${snippet}`);
+                    }
+
+                    // If OK, ensure we have JSON
+                    if (contentType.includes('application/json')) {
+                        data = await res.json();
+                    } else {
+                        const text = await res.text();
+                        const snippet = text.slice(0, 1500);
+                        throw new Error('Expected JSON but server returned HTML/text:\n' + snippet + '\n\n(Check server logs for errors)');
+                    }
+
+                    if (data.error) throw new Error(data.error);
+
+                    // show stats
+                    statsBar.hidden = false;
+                    document.getElementById('statFollowers').textContent = data.stats.followersCount;
+                    document.getElementById('statFollowing').textContent = data.stats.followingCount;
+                    document.getElementById('statUnfollowers').textContent = data.notFollowingBack.length;
+
+                    const notBackList = document.getElementById('notBack');
+                    const iDontList = document.getElementById('iDont');
+
+                    notBackList.innerHTML = data.notFollowingBack.length ? createListItems(data.notFollowingBack) : '<li>All caught up!</li>';
+                    iDontList.innerHTML = data.iDontFollowBack.length ? createListItems(data.iDontFollowBack) : '<li>All caught up!</li>';
+
+                    const now = new Date(); lastRun.textContent = 'Last scan: ' + now.toLocaleString();
+                    status.textContent = 'Scan complete — results updated.';
+                    runBtn.innerHTML = '✅ Scan Complete';
+                } catch (err) {
+                    console.error(err);
+                    // Show trimmed error message but keep readable HTML/body preview
+                    const message = (err.message || 'Unknown error').toString();
+                    showBanner('Scan failed: ' + message, 'error');
+                    runBtn.innerHTML = '❌ Failed - Try Again';
+                    status.textContent = 'Scan failed.';
+                } finally {
+                    setLoading(false);
+                }
+            }
+
+            function exportCSV() {
+                const notBack = Array.from(document.querySelectorAll('#notBack .username')).map(el => el.textContent.replace('@', ''));
+                const iDont = Array.from(document.querySelectorAll('#iDont .username')).map(el => el.textContent.replace('@', ''));
+
+                const rows = [];
+                const maxLen = Math.max(notBack.length, iDont.length);
+                rows.push(['NotFollowingMeBack', 'IDontFollowBack']);
+                for (let i = 0; i < maxLen; i++) {
+                    rows.push([notBack[i] || '', iDont[i] || '']);
+                }
+
+                const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+                const blob = new Blob([csv], { type: 'text/csv' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a'); a.href = url; a.download = 'insta-audit.csv'; a.click();
+                URL.revokeObjectURL(url);
+            }
+
+            async function copyClipboard() {
+                const text = document.querySelector('#notBack').innerText + '\n\n' + document.querySelector('#iDont').innerText;
+                try {
+                    await navigator.clipboard.writeText(text);
+                    showBanner('Results copied to clipboard', 'success');
+                } catch (e) {
+                    showBanner('Copy failed', 'error');
+                }
+            }
+
+            // wire up
+            runBtn.addEventListener('click', runScraper);
+            document.getElementById('exportCSV').addEventListener('click', exportCSV);
+            document.getElementById('copyClipboard').addEventListener('click', copyClipboard);
+
+        })();
     </script>
 </body>
+
 </html>
